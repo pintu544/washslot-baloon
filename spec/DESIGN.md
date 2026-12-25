@@ -1,0 +1,2 @@
+# Design
+Audience: PG/hostel residents + operator. Visual language: UPI payment sheet (GPay/PhonePe familiar), laundry app cards, big tap targets, Hinglish microcopy, ₹ pricing per minute, machine status chips (Free/Running/Locked). Views: Resident / Device sim / Operator. Demo speed toggle labelled simulation.

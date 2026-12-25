@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WashSlot — PG Laundry Pay-Per-Use</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#eef4ff;color:#10233f}
+header{background:#0b3d91;color:#fff;padding:18px}header h1{margin:0;font-size:28px}.sub{opacity:.9}
+main{max-width:980px;margin:auto;padding:16px}.tabs{display:flex;gap:8px;margin:12px 0}.tabs button{flex:1;padding:12px;border-radius:12px;border:0;background:#dbe7ff;font-weight:700}.tabs button.on{background:#0b3d91;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 2px 10px #0001}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;background:#dcfce7;color:#166534;font-weight:700}.chip.run{background:#fef3c7;color:#92400e}
+button.cta{width:100%;padding:13px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:800;font-size:16px}
+.mins{display:flex;gap:8px}.mins button{flex:1;padding:11px;border-radius:10px;border:2px solid #cbd5e1;background:#fff}.mins button.on{border-color:#0b3d91;background:#dbeafe}
+.sheet{background:#fff;border-radius:18px;padding:18px;margin-top:14px}.big{font-size:42px;font-weight:900;text-align:center}
+.qr{width:130px;height:130px;margin:10px auto;display:grid;grid-template-columns:repeat(13,1fr);gap:1px}.qr i{background:#fff}.qr i.b{background:#111}
+.audit{font-size:13px;max-height:240px;overflow:auto}.audit div{padding:7px 0;border-bottom:1px solid #e5e7eb}
+label{font-weight:700}select{width:100%;padding:12px;border-radius:10px;margin:8px 0}
+.note{background:#fff7ed;border:1px solid #fed7aa;padding:10px;border-radius:12px}
+</style></head><body>
+<header><h1>🧺 WashSlot</h1><div class="sub">PG laundry, pay-per-use • Scan → Pay → Machine unlocks • Simulation demo, no real money</div></header>
+<main>
+<div class="tabs"><button data-v="res" class="on">Resident</button><button data-v="dev">Device Sim</button><button data-v="ops">Operator</button></div>
+
+<section id="res">
+<div class="grid" id="machines"></div>
+<div class="sheet"><h2 id="selTitle">Select machine</h2>
+<div class="qr" id="qr" title="Simulated QR"></div><p style="text-align:center">Simulated QR — tap machine card = scan</p>
+<label>Duration</label><div class="mins" id="mins"></div>
+<p id="priceLine"></p>
+<button class="cta" id="pay">Pay with UPI (Simulation)</button>
+<p class="note">Mock UPI sheet for hackathon simulation. Production: Razorpay test/live UPI + webhook confirmation before token issue.</p>
+<div id="payResult"></div></div>
+</section>
+
+<section id="dev" hidden><div class="sheet"><h2>Device simulation — <span id="devMid">WM-01</span></h2>
+<div class="big" id="devState">🔒 LOCKED</div><div class="big" id="count">00:00</div>
+<label><input type="checkbox" id="fast" checked> Demo speed ×60 (simulation)</label>
+<button class="cta" id="stop" style="background:#dc2626;margin-top:12px">Stop early & refund unused</button>
+<p id="refundLine"></p></div></section>
+
+<section id="ops" hidden><div class="grid">
+<div class="card"><h3>Revenue today</h3><div class="big" id="rev">₹0</div></div>
+<div class="card"><h3>Sessions</h3><div class="big" id="sess">0</div></div>
+<div class="card"><h3>Refunds</h3><div class="big" id="refs">₹0</div></div>
+<div class="card"><h3>Utilisation</h3><div class="big" id="util">0%</div></div></div>
+<div class="sheet"><h3>Audit log</h3><div class="audit" id="audit"></div></div></section>
+</main>
+<script>
+const M=[{id:'WM-01',name:'Washing Machine 1',floor:'Ground',rate:2},{id:'WM-02',name:'Washing Machine 2',floor:'Ground',rate:2},{id:'WM-03',name:'Washing Machine 3',floor:'1st Floor',rate:3},{id:'DR-01',name:'Dryer 1',floor:'Ground',rate:2}];
+let sel=M[0],mins=30,session=null,timer=null,left=0;
+let state=JSON.parse(localStorage.getItem('washslot')||'{"rev":0,"sess":0,"refs":0,"usedMins":0,"audit":[]}');
+const $=id=>document.getElementById(id);
+function save(){localStorage.setItem('washslot',JSON.stringify(state));renderOps()}
+function audit(msg){state.audit.unshift(new Date().toLocaleTimeString()+' — '+msg);save()}
+function renderMachines(){$('machines').innerHTML=M.map(m=>`<div class="card" onclick="pick('${m.id}')"><h3>${m.name}</h3><p>${m.id} • ${m.floor}</p><p>₹${m.rate}/min</p><span class="chip ${session&&session.payload.mid===m.id?'run':''}">${session&&session.payload.mid===m.id?'Running':'Free'}</span></div>`).join('')}
+window.pick=id=>{sel=M.find(m=>m.id===id);$('selTitle').textContent=sel.name+' ('+sel.id+')';drawQR();priceLine()};
+function drawQR(){let h='';let seed=[...sel.id].reduce((a,c)=>a+c.charCodeAt(0),0);for(let i=0;i<169;i++){seed=(seed*1103515245+12345)%2147483648;h+=`<i class="${seed%2?'b':''}"></i>`}$('qr').innerHTML=h}
+function priceLine(){$('priceLine').innerHTML=`<b>${mins} min × ₹${sel.rate} = ₹${mins*sel.rate}</b> • unused minutes auto-refund`}
+$('mins').innerHTML=[15,30,45,60].map(m=>`<button data-m="${m}" class="${m===30?'on':''}">${m} min</button>`).join('');
+document.querySelectorAll('#mins button').forEach(b=>b.onclick=()=>{mins=+b.dataset.m;document.querySelectorAll('#mins button').forEach(x=>x.classList.toggle('on',x===b));priceLine()});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));['res','dev','ops'].forEach(v=>$(v).hidden=v!==b.dataset.v)});
+$('pay').onclick=async()=>{
+ $('payResult').innerHTML='<p>UPI simulation: approving…</p>';
+ const r=await fetch('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'create',machineId:sel.id,minutes:mins})});
+ const d=await r.json(); if(!r.ok){$('payResult').textContent='Error '+JSON.stringify(d);return}
+ const c=await fetch('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim',token:d.token})});
+ const cd=await c.json(); if(!c.ok){$('payResult').textContent='Unlock rejected: '+cd.error;audit('Replay/invalid rejected '+sel.id);return}
+ session=d;left=mins*60;state.rev+=d.payload.paid;state.sess++;
+ audit(`Paid ₹${d.payload.paid} mock UPI, unlocked ${sel.id} ${mins}min, nonce ${d.payload.nonce.slice(0,8)}`);
+ $('payResult').innerHTML=`<p>✅ Payment simulation success. Signed token issued, device unlocked. Switch to Device Sim.</p>`;
+ $('devMid').textContent=sel.id;$('devState').textContent='🔓 RUNNING';renderMachines();startTimer();
+};
+function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function startTimer(){clearInterval(timer);$('count').textContent=fmt(left);
+ timer=setInterval(()=>{left-=$('fast').checked?60:1;if(left<=0){left=0;finish(false)}$('count').textContent=fmt(Math.max(0,left))},1000)}
+function finish(early){
+ clearInterval(timer);if(!session)return;
+ const used=Math.ceil((session.payload.mins*60-left)/60);
+ const refundAmt=early?Math.max(0,session.payload.paid-Math.ceil(sel.rate*used)):0;
+ state.refs+=refundAmt;state.usedMins+=used;
+ audit(`${session.payload.mid} auto-locked, used ${used}min, refund ₹${refundAmt}`);
+ $('devState').textContent='🔒 LOCKED';$('refundLine').textContent=refundAmt?`Refund ₹${refundAmt} to UPI (simulation)`:'Session complete, auto-locked.';
+ session=null;renderMachines();save();
+}
+$('stop').onclick=()=>finish(true);
+function renderOps(){$('rev').textContent='₹'+state.rev;$('sess').textContent=state.sess;$('refs').textContent='₹'+state.refs;$('util').textContent=Math.min(100,Math.round(state.usedMins/480*100))+'%';$('audit').innerHTML=state.audit.map(a=>`<div>${a}</div>`).join('')||'No sessions yet'}
+pick('WM-01');renderMachines();renderOps();
+</script></body></html>
