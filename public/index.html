@@ -13,7 +13,7 @@ button.cta{width:100%;padding:13px;border:0;border-radius:12px;background:#16a34
 label{font-weight:700}select{width:100%;padding:12px;border-radius:10px;margin:8px 0}
 .note{background:#fff7ed;border:1px solid #fed7aa;padding:10px;border-radius:12px}
 </style></head><body>
-<header><h1>🧺 WashSlot</h1><div class="sub">PG laundry, pay-per-use • Scan → Pay → Machine unlocks • Simulation demo, no real money</div></header>
+<header><h1>🧺 WashSlot</h1><div class="sub">PG laundry, pay-per-use • Scan → Pay → Machine unlocks • Simulation demo, no real money<br>मशीन चुनो, मिनट चुनो, UPI से पैसे दो — बचे मिनट का पैसा वापस</div></header>
 <main>
 <div class="tabs"><button data-v="res" class="on">Resident</button><button data-v="dev">Device Sim</button><button data-v="ops">Operator</button></div>
 
@@ -39,12 +39,12 @@ label{font-weight:700}select{width:100%;padding:12px;border-radius:10px;margin:8
 <div class="card"><h3>Sessions</h3><div class="big" id="sess">0</div></div>
 <div class="card"><h3>Refunds</h3><div class="big" id="refs">₹0</div></div>
 <div class="card"><h3>Utilisation</h3><div class="big" id="util">0%</div></div></div>
-<div class="sheet"><h3>Audit log</h3><div class="audit" id="audit"></div></div></section>
+<p class="note">Demo limit (honest): anti-replay nonce store is in-memory per server instance; production needs a shared atomic store (Redis/DB) + Razorpay webhook before token issue.</p><div class="sheet"><h3>Audit log</h3><div class="audit" id="audit"></div></div></section>
 </main>
 <script>
 const M=[{id:'WM-01',name:'Washing Machine 1',floor:'Ground',rate:2},{id:'WM-02',name:'Washing Machine 2',floor:'Ground',rate:2},{id:'WM-03',name:'Washing Machine 3',floor:'1st Floor',rate:3},{id:'DR-01',name:'Dryer 1',floor:'Ground',rate:2}];
 let sel=M[0],mins=30,session=null,timer=null,left=0;
-let state=JSON.parse(localStorage.getItem('washslot')||'{"rev":0,"sess":0,"refs":0,"usedMins":0,"audit":[]}');
+let state;try{state=JSON.parse(localStorage.getItem('washslot'))||{}}catch{state={}}state={rev:0,sess:0,refs:0,usedMins:0,audit:[],...state};
 const $=id=>document.getElementById(id);
 function save(){localStorage.setItem('washslot',JSON.stringify(state));renderOps()}
 function audit(msg){state.audit.unshift(new Date().toLocaleTimeString()+' — '+msg);save()}
@@ -56,14 +56,17 @@ $('mins').innerHTML=[15,30,45,60].map(m=>`<button data-m="${m}" class="${m===30?
 document.querySelectorAll('#mins button').forEach(b=>b.onclick=()=>{mins=+b.dataset.m;document.querySelectorAll('#mins button').forEach(x=>x.classList.toggle('on',x===b));priceLine()});
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));['res','dev','ops'].forEach(v=>$(v).hidden=v!==b.dataset.v)});
 $('pay').onclick=async()=>{
+ if(session){$('payResult').innerHTML='<p>⚠ Ek session pehle se chal raha hai — pehle use khatam karo, double payment nahi hoga.</p>';return}
+ $('pay').disabled=true;
  $('payResult').innerHTML='<p>UPI simulation: approving…</p>';
  const r=await fetch('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'create',machineId:sel.id,minutes:mins})});
- const d=await r.json(); if(!r.ok){$('payResult').textContent='Error '+JSON.stringify(d);return}
+ const d=await r.json(); if(!r.ok){$('pay').disabled=false;$('payResult').textContent='Error '+JSON.stringify(d);return}
  const c=await fetch('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim',token:d.token})});
- const cd=await c.json(); if(!c.ok){$('payResult').textContent='Unlock rejected: '+cd.error;audit('Replay/invalid rejected '+sel.id);return}
- session=d;left=mins*60;state.rev+=d.payload.paid;state.sess++;
+ const cd=await c.json(); if(!c.ok){$('pay').disabled=false;$('payResult').textContent='Unlock rejected: '+cd.error;audit('Replay/invalid rejected '+sel.id);return}
+ session={...d,rate:sel.rate};left=mins*60;state.rev+=d.payload.paid;state.sess++;
  audit(`Paid ₹${d.payload.paid} mock UPI, unlocked ${sel.id} ${mins}min, nonce ${d.payload.nonce.slice(0,8)}`);
  $('payResult').innerHTML=`<p>✅ Payment simulation success. Signed token issued, device unlocked. Switch to Device Sim.</p>`;
+ const rb=$('replay');if(rb)rb.onclick=async()=>{const rr=await fetch('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'claim',token:d.token})});const rd=await rr.json();$('replayOut').textContent=rr.ok?'❌ replay accepted (bug)':'✅ replay rejected: '+rd.error;audit('Replay attempt rejected '+sel.id)};
  $('devMid').textContent=sel.id;$('devState').textContent='🔓 RUNNING';renderMachines();startTimer();
 };
 function fmt(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
@@ -72,11 +75,11 @@ function startTimer(){clearInterval(timer);$('count').textContent=fmt(left);
 function finish(early){
  clearInterval(timer);if(!session)return;
  const used=Math.ceil((session.payload.mins*60-left)/60);
- const refundAmt=early?Math.max(0,session.payload.paid-Math.ceil(sel.rate*used)):0;
+ const refundAmt=early?Math.max(0,session.payload.paid-Math.ceil((session.rate||sel.rate)*used)):0;
  state.refs+=refundAmt;state.usedMins+=used;
  audit(`${session.payload.mid} auto-locked, used ${used}min, refund ₹${refundAmt}`);
  $('devState').textContent='🔒 LOCKED';$('refundLine').textContent=refundAmt?`Refund ₹${refundAmt} to UPI (simulation)`:'Session complete, auto-locked.';
- session=null;renderMachines();save();
+ session=null;$('pay').disabled=false;renderMachines();save();
 }
 $('stop').onclick=()=>finish(true);
 function renderOps(){$('rev').textContent='₹'+state.rev;$('sess').textContent=state.sess;$('refs').textContent='₹'+state.refs;$('util').textContent=Math.min(100,Math.round(state.usedMins/480*100))+'%';$('audit').innerHTML=state.audit.map(a=>`<div>${a}</div>`).join('')||'No sessions yet'}

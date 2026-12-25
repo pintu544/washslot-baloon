@@ -2,7 +2,10 @@ import crypto from 'node:crypto';
 import {MACHINES,price,signToken,verifyToken,NonceStore} from '../lib/core.mjs';
 const secret=process.env.TOKEN_SECRET||'baloon-demo-secret-change-me';
 const nonces=globalThis.__nonces||(globalThis.__nonces=new NonceStore());
+const hits=globalThis.__hits||(globalThis.__hits=new Map());
+const rateOk=ip=>{const now=Date.now(),a=(hits.get(ip)||[]).filter(t=>now-t<60000);a.push(now);hits.set(ip,a);return a.length<=60};
 export default async function handler(req,res){
+ if(!rateOk(req.headers['x-forwarded-for']?.split(',')[0]||'local'))return res.status(429).json({error:'rate-limited'});
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST')return res.status(405).json({error:'POST only'});
  const {action,machineId,minutes,token}=req.body||{};
